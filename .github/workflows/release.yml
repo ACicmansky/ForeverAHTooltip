@@ -1,0 +1,28 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package ForeverAHTooltip.zip
+        run: |
+          mkdir -p dist/ForeverAHTooltip
+          cp -a Data.lua ForeverAHTooltip.lua ForeverAHTooltip.toc README.md RunHidden.vbs Unschedule.cmd Update-Prices.cmd dist/ForeverAHTooltip/
+          (cd dist && zip -r ../ForeverAHTooltip.zip ForeverAHTooltip)
+          unzip -l ForeverAHTooltip.zip
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ForeverAHTooltip.zip
+          generate_release_notes: true

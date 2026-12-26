@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Forever AH Tooltip
+## Notes: Online Auction House prices and best time to buy/sell on item tooltips.
+## Author: Forever AH
+## Version: 0.1.0
+
+Data.lua
+ForeverAHTooltip.lua

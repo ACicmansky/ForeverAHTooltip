@@ -1,0 +1,94 @@
+# Forever AH Tooltip
+
+Shows the current Auction House prices and the best time of day to buy or sell on every item tooltip
+in World of Warcraft (Forever): in your bags, bank, chat links and the Auction House itself.
+
+The numbers come from the public Forever AH web app: <https://wow-forever-ah-web.pages.dev>
+The addon contains **no personal data** - just item prices - and needs no setup in game.
+
+## Install (3 steps)
+
+1. Copy the `ForeverAHTooltip` folder into `World of Warcraft\_forever_\Interface\AddOns\`
+   (so the path reads `...\Interface\AddOns\ForeverAHTooltip\ForeverAHTooltip.toc`).
+2. Start the game (or type `/reload`) and make sure **Forever AH Tooltip** is enabled in the
+   AddOns list (`Esc > Options > Addons`).
+3. Double-click `Update-Prices.cmd` inside the addon folder. It downloads the latest prices into
+   `Data.lua` and, if automatic updates are not on yet, switches them on (see below). Then type
+   `/reload` in WoW. Hover any item: the prices appear.
+
+Until step 3 is done, item tooltips show a single grey reminder line instead of prices.
+
+## Keeping prices fresh
+
+- **One script does both:** double-click `Update-Prices.cmd`. It downloads the latest prices into
+  `Data.lua`, and if automatic updates are not on yet it also switches them on: two Windows tasks
+  (`ForeverAHTooltip` and `ForeverAHTooltip Refresh`) refresh the prices silently in the background
+  shortly after you sign in and every 30 minutes afterwards. Running it again only pulls the latest
+  prices - tasks that already exist are never recreated or changed. Afterwards `/reload` in WoW.
+- To turn automatic updates off, e.g. when you stop playing: double-click `Unschedule.cmd`. It
+  removes both tasks; from then on run `Update-Prices.cmd` by hand whenever you want fresh prices.
+- A failed download (no internet, server down) never damages your current `Data.lua`: the script
+  keeps the old file and shows an error instead. Just run it again later.
+- **Updates:** double-clicking `Update-Prices.cmd` also checks
+  <https://github.com/ACicmansky/ForeverAHTooltip/releases/latest> and asks `[Y/N]` when a newer addon
+  version is out - your prices and the scheduled refresh stay intact, and the background runs never touch
+  addon code. Manual download: <https://github.com/ACicmansky/ForeverAHTooltip/releases/latest/download/ForeverAHTooltip.zip>.
+
+## What the tooltip shows
+
+```
+Forever AH    Now 37s 80c · Cheapest 36s · 7d median 25s (+51%) [OVERPRICED]
+  Best buy: 23:00–02:00  ~23s (-8%)
+  Best sell: 01:00–04:00  ~26s (+6%)
+  Supply 6,717 · Sells ~21,468/day · Demand HIGH          12m ago
+```
+
+In plain words:
+
+- **Now** - the realistic price to buy the item right now: the volume-weighted price of the
+  cheapest 30% of what is listed, so a single cheap bait listing does not drag it down.
+- **Cheapest** - the single lowest listing. It is only shown when that listing sits at least 5%
+  under **Now**, i.e. when there is a real bargain at the bottom; a 2-copper difference is noise and
+  stays hidden.
+- **7d median** - the price the item actually sold at over the last 7 days: the median of the hourly
+  snapshots in which units genuinely moved, weighted by how many moved. Because it uses sales rather
+  than listings, it shrugs off short price spikes and overpriced walls that never sold. The percentage
+  is how far **Now** (or the **Listed** price of an Auction House listing you hover) sits from it.
+- **Verdict** - `INSTANT BUY` (cheaper than selling it to a vendor), `GREAT BUY`, `GOOD BUY`, `FAIR`,
+  `HIGH` or `OVERPRICED`, judged against **7d median**. `No recent sales` means nothing is estimated
+  to have sold in 7 days, so there is nothing to compare against.
+- **Best buy / Best sell** - the 3-hour window in your own PC's clock when the item historically sold
+  cheapest / dearest, with the typical sold price in that window (`~`) and how far it sits from
+  **7d median**. Only hours with real sales count, and both lines are hidden when the sales show no
+  clear pattern.
+- **Supply · Sells/day · Demand** - how many are listed, how many sell per day (estimated) and how
+  reliable the numbers are. On the right: how old the data is (`stale` once it is over 3 hours old -
+  run `Update-Prices.cmd`).
+
+One honest caveat: Blizzard's API provides hourly snapshots of the Auction House, not a tape of
+completed trades. An item is counted as sold when a listing with plenty of time left disappears
+without being reposted - relists, cancel-and-repost undercuts and expirations are filtered out, and a
+partial stack buyout is a guaranteed sale - but a full stack cancelled early cannot be told apart from a
+sale with 100% certainty.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `/faht` | Status: how many items are loaded, data age, clock mode and whether tooltips are on. |
+| `/faht off` / `/faht on` | Hide / show the tooltip lines. |
+| `/faht utc` / `/faht local` | Show the Buy/Sell windows in UTC instead of your local time, and back. |
+
+The game must reload (`/reload`) to read a freshly downloaded `Data.lua`.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `ForeverAHTooltip.toc`, `ForeverAHTooltip.lua` | The addon itself. |
+| `Data.lua` | The price data (replaced by the updater). |
+| `Update-Prices.cmd` | Downloads the latest prices; when double-clicked, also switches on the automatic refresh tasks if they are not there yet, and offers to install a newer addon version from GitHub Releases. |
+| `Unschedule.cmd` | Removes both automatic refresh tasks again - double-click it when you stop playing. |
+| `RunHidden.vbs` | Runs the scheduled silent refresh without flashing a console window. |
+
+Prices update roughly every hour on the server; the addon only reads them.
