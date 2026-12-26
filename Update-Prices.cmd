@@ -4,15 +4,16 @@ rem Forever AH Tooltip - downloads the latest public AH prices into Data.lua nex
 rem and when double-clicked also switches on automatic refresh (Windows Task Scheduler) if it is not on yet,
 rem then checks GitHub Releases for a newer addon version and offers to install it.
 rem Usage: Update-Prices.cmd [--silent]
-rem   (no argument)  double-click mode: updates the prices, makes sure the sign-in + 30-minute refresh
-rem                  tasks exist (tasks that already exist are left alone), then asks [Y/N] whether to
-rem                  install a newer addon version from GitHub Releases if there is one (Data.lua is kept),
-rem                  then waits so the window stays readable
+rem   (no argument)  double-click mode: updates the prices and shows how old the downloaded snapshot is,
+rem                  makes sure the sign-in + 30-minute refresh tasks exist (tasks that already exist are
+rem                  left alone), then asks [Y/N] whether to install a newer addon version from GitHub
+rem                  Releases if there is one (Data.lua is kept), then waits so the window stays readable.
+rem                  /reload is only suggested when Data.lua really changed
 rem   --silent       scheduled runs: only refreshes Data.lua - never touches Task Scheduler or addon code,
 rem                  never contacts GitHub, no pause, exit code only (0 = updated, 1 = kept the old file)
 set "URL=https://wow-forever-ah-web.pages.dev/api/market/tooltip"
 set "DST=%~dp0Data.lua"
-set "TMP=%~dp0Data.lua.tmp"
+set "NEW=%~dp0Data.lua.tmp"
 set "SILENT=0"
 if /i "%~1"=="--silent" set "SILENT=1"
 if not "%~1"=="" if "%SILENT%"=="0" (
@@ -20,25 +21,49 @@ if not "%~1"=="" if "%SILENT%"=="0" (
     exit /b 2
 )
 
-del /q "%TMP%" >nul 2>&1
-curl.exe -fsSL --compressed --max-time 30 -o "%TMP%" "%URL%"
+rem An empty Data.lua.tmp folder left behind by version 0.1.0 (its TMP variable shadowed the Windows one,
+rem which made PowerShell create that folder) would block every download from here on, so remove it.
+if exist "%NEW%\" rmdir /s /q "%NEW%" >nul 2>&1
+del /q "%NEW%" >nul 2>&1
+curl.exe -fsSL --compressed --max-time 30 -o "%NEW%" "%URL%"
 if errorlevel 1 (
     echo Download failed - keeping the existing Data.lua. Check your internet connection and try again.
     goto :fail
 )
 rem Reject anything that is not the data chunk (an HTML error page, a truncated download, ...).
-findstr /c:"ForeverAHTooltip_Data" "%TMP%" >nul
+findstr /c:"ForeverAHTooltip_Data" "%NEW%" >nul
 if errorlevel 1 goto :invalid
-findstr /c:"items = " "%TMP%" >nul
+findstr /c:"items = " "%NEW%" >nul
 if errorlevel 1 goto :invalid
-move /y "%TMP%" "%DST%" >nul
+rem Interactive mode only: note whether Data.lua really changes (a new file or different bytes), so the
+rem /reload reminder below is printed only when it does. fc /b is built into cmd.exe (no PowerShell) and
+rem exits 0 for identical files. Like everything that touches the folder path this uses goto labels, never
+rem parenthesized if-blocks: the path may contain parentheses (C:\Program Files (x86)\...).
+set "CHANGED=1"
+if "%SILENT%"=="1" goto :replace
+if not exist "%DST%" goto :replace
+fc /b "%DST%" "%NEW%" >nul 2>&1
+if errorlevel 1 goto :replace
+set "CHANGED=0"
+:replace
+move /y "%NEW%" "%DST%" >nul
 if errorlevel 1 (
     echo Could not replace Data.lua - close World of Warcraft or check the folder permissions, then try again.
     goto :fail
 )
 rem Scheduled (--silent) runs end here: they only ever refresh Data.lua.
 if "%SILENT%"=="1" exit /b 0
-goto :schedule
+
+rem Interactive mode only: show how old the downloaded snapshot is (generatedAt, the collector's Unix time,
+rem as a local date/time plus its age). Fail-open: without PowerShell the line is simply skipped and the
+rem update still counts as done.
+powershell.exe -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { $t = Get-Content -Raw -LiteralPath '%DST%'; $m = [regex]::Match($t, 'generatedAt\s*=\s*(\d+)'); if (-not $m.Success) { exit 0 }; $d = [DateTimeOffset]::FromUnixTimeSeconds([int64]$m.Groups[1].Value).LocalDateTime; $mins = [math]::Floor(([DateTime]::Now - $d).TotalMinutes); if ($mins -lt 1) { $ago = 'just now' } elseif ($mins -lt 60) { $ago = '{0} min ago' -f $mins } elseif ($mins -lt 1440) { $ago = '{0}h ago' -f [math]::Floor($mins / 60) } else { $ago = '{0}d ago' -f [math]::Floor($mins / 1440) }; 'Price snapshot: {0:yyyy-MM-dd HH:mm} ({1})' -f $d, $ago } catch { exit 0 }" 2>nul
+rem The scheduler status lines below use these two: /reload only when Data.lua really changed.
+set "STATE=Prices updated"
+set "RELOAD=Type /reload in WoW to load them."
+if "%CHANGED%"=="1" goto :schedule
+set "STATE=Prices are already up to date"
+set "RELOAD=No /reload needed."
 
 :schedule
 rem Interactive mode only: Data.lua is updated, now make sure both background refresh tasks exist.
@@ -62,19 +87,19 @@ schtasks /Create /TN "%TASK% Refresh" /SC MINUTE /MO 30 /TR "%RUN%" /F >nul
 if errorlevel 1 goto :taskfail
 :chk_done
 if defined MADE goto :enabled
-echo Prices updated (automatic 30-minute updates are already on). Type /reload in WoW to load them.
+echo %STATE% (automatic 30-minute updates are already on). %RELOAD%
 goto :check_update
 
 :enabled
-echo Prices updated and automatic updates enabled (at sign-in and every 30 minutes). Type /reload in WoW to load them.
+echo %STATE% and automatic updates enabled (at sign-in and every 30 minutes). %RELOAD%
 goto :check_update
 
 :taskfail
-echo Prices updated, but could not enable automatic updates automatically. Right-click Update-Prices.cmd and choose "Run as administrator" if you want them.
+echo %STATE%, but could not enable automatic updates automatically. Right-click Update-Prices.cmd and choose "Run as administrator" if you want them.
 goto :check_update
 
 :novbs
-echo Prices updated. Type /reload in WoW to load them.
+echo %STATE%. %RELOAD%
 echo RunHidden.vbs is missing next to this script, so automatic updates cannot run. Reinstall the addon folder.
 goto :check_update
 
@@ -168,6 +193,6 @@ echo Downloaded file is invalid - keeping the existing Data.lua. Try again in a 
 goto :fail
 
 :fail
-del /q "%TMP%" >nul 2>&1
+del /q "%NEW%" >nul 2>&1
 if "%SILENT%"=="0" pause
 exit /b 1

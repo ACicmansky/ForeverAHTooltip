@@ -7,6 +7,8 @@
 --   Best buy: <window>  ~<price> (<pct>),   Best sell: <window>  ~<price> (<pct>)  - or, without a 3h time-of-day pattern (hour
 --   slots -1),   Buy around: ~<p25> (<pct>),   Sell around: ~<p75> (<pct>)  -,   Supply · Sells/day · Demand | data age.
 -- Slash: /faht (status) · /faht on|off · /faht local|utc (clock for the buy/sell windows).
+-- Public API for other addons (see README): ForeverAHTooltip_Get(item) and, only while no other addon defines
+-- it, the classic GetAuctionBuyout(item) in copper.
 
 do
     -- ------------------------------------------------------------------------
@@ -215,6 +217,79 @@ do
 
     local function IsStub(data)
         return data == nil or (data.generatedAt or 0) <= 0 or next(data.items) == nil
+    end
+
+    -- ------------------------------------------------------------------------
+    -- Public price API (other addons): ForeverAHTooltip_Get(item) + the GetAuctionBuyout(item) fallback
+    -- ------------------------------------------------------------------------
+    -- item = integer itemID, numeric string ("2589") or item link ("|Hitem:2589:...|h[...]|h", "item:2589").
+    local function ParseItemID(item)
+        if IsSecretVal(item) then
+            return nil
+        end
+        local kind = type(item)
+        local id = nil
+        if kind == "number" then
+            id = item
+        elseif kind == "string" then
+            id = tonumber(item:match("item:(%d+)")) or tonumber(item:match("^%s*(%d+)%s*$"))
+        end
+        id = SafeNum(id, nil)
+        if not id or not (id > 0) then
+            return nil
+        end
+        return math.floor(id)
+    end
+
+    -- A fresh plain table per call, so a caller that mutates it can never corrupt Data.lua. nil = no data
+    -- for this item (or no dataset at all). Prices are copper, 0 = none seen; nil = slot absent (6-slot rows).
+    local function GetPrice(item)
+        local itemID = ParseItemID(item)
+        if not itemID then
+            return nil
+        end
+        local dataset = ReadData()
+        if IsStub(dataset) then
+            return nil
+        end
+        local row = ReadRow(dataset.items, itemID)
+        if not row then
+            return nil
+        end
+        local demand = DEMAND[row.conf] or DEMAND[0]
+        return {
+            itemId = itemID,
+            low30 = row.low30, -- the tooltip's "Now" price
+            min = row.min, -- the single cheapest listing
+            median7d = row.med7, -- 7d median sold price (0 when none)
+            supply = row.supply,
+            soldPerDay = row.soldDeci / 10,
+            demandConf = demand[1], -- "LOW" | "MED" | "HIGH", the tooltip's Demand label
+            generatedAt = dataset.generatedAt, -- Unix time of the snapshot
+            ageSeconds = math.max(0, NowTs() - dataset.generatedAt),
+            -- Timing slots: hour = UTC hour 0..23 a 3h window opens, or -1 = no hourly pattern (the prices
+            -- are then the p25 / p75 buy / sell targets). All nil on 6-slot rows.
+            bestBuyHourUtc = row.buyHourUtc,
+            bestBuyPct = row.buyPct,
+            bestSellHourUtc = row.sellHourUtc,
+            bestSellPct = row.sellPct,
+            bestBuyPrice = row.buyPrice,
+            bestSellPrice = row.sellPrice,
+        }
+    end
+    _G.ForeverAHTooltip_Get = GetPrice
+
+    -- Classic cross-addon convention: GetAuctionBuyout(item) = the going buyout in copper, or nil. Only
+    -- registered while nobody else has it (Auctionator, TSM, Auctioneer, ...); whoever loads later wins.
+    if _G.GetAuctionBuyout == nil then
+        _G.GetAuctionBuyout = function(item)
+            local price = GetPrice(item)
+            if not price then
+                return nil
+            end
+            local buyout = (price.low30 and price.low30 > 0 and price.low30) or price.min or nil
+            return (buyout and buyout > 0) and math.floor(buyout) or nil
+        end
     end
 
     -- ------------------------------------------------------------------------
