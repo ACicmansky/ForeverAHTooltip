@@ -62,8 +62,9 @@ In plain words:
   to have sold in 7 days, so there is nothing to compare against.
 - **Best buy / Best sell** - the 3-hour window in your own PC's clock when the item historically sold
   cheapest / dearest, with the typical sold price in that window (`~`) and how far it sits from
-  **7d median**. Only hours with real sales count, and both lines are hidden when the sales show no
-  clear pattern.
+  **7d median**. Only hours with real sales count; when sales show no hourly pattern the tooltip shows
+  **Buy around / Sell around** price targets instead, and hides both lines when there are not enough
+  recent sales.
 - **Supply · Sells/day · Demand** - how many are listed, how many sell per day (estimated) and how
   reliable the numbers are. On the right: how old the data is (`stale` once it is over 3 hours old -
   run `Update-Prices.cmd`).
@@ -103,8 +104,8 @@ Other addons can read the same prices. Two globals are provided:
   | `bestBuyHourUtc`, `bestSellHourUtc` | UTC hour (0-23) the best 3-hour buy / sell window opens, or `-1` when the sales show no hourly pattern - then the two prices below are the p25 / p75 targets shown as **Buy around / Sell around**. |
   | `bestBuyPct`, `bestSellPct`, `bestBuyPrice`, `bestSellPrice` | The windows' typical sold prices in copper and how far they sit from **7d median** (integer percent). |
 
-  The six `best...` fields are `nil` on older 6-slot data rows, and `bestBuyPrice` / `bestSellPrice`
-  are also `nil` on older 10-slot rows. All values are plain numbers or strings.
+  The six `best...` fields are `nil` when timing data is absent (6-slot rows), and `bestBuyPrice` /
+  `bestSellPrice` are also `nil` on older 10-slot rows. All values are plain numbers or strings.
 - `GetAuctionBuyout(item)` is the classic cross-addon helper: the going price in copper (`low30`, else
   `min`) or `nil`, same accepted item forms. It is registered only while no other addon defines
   `GetAuctionBuyout` (Auctionator, TSM, Auctioneer ... keep theirs), so check for it before use.

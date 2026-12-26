@@ -36,7 +36,7 @@ if errorlevel 1 goto :invalid
 findstr /c:"items = " "%NEW%" >nul
 if errorlevel 1 goto :invalid
 rem Interactive mode only: note whether Data.lua really changes (a new file or different bytes), so the
-rem /reload reminder below is printed only when it does. fc /b is built into cmd.exe (no PowerShell) and
+rem /reload reminder below is printed only when it does. fc /b is built into Windows (no PowerShell) and
 rem exits 0 for identical files. Like everything that touches the folder path this uses goto labels, never
 rem parenthesized if-blocks: the path may contain parentheses (C:\Program Files (x86)\...).
 set "CHANGED=1"
