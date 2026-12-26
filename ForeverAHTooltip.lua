@@ -242,7 +242,7 @@ do
     end
 
     -- A fresh plain table per call, so a caller that mutates it can never corrupt Data.lua. nil = no data
-    -- for this item (or no dataset at all). Prices are copper, 0 = none seen; nil = slot absent (6-slot rows).
+    -- for this item (or no dataset at all). Core prices are copper (0 = none seen); timing slots are nil when absent.
     local function GetPrice(item)
         local itemID = ParseItemID(item)
         if not itemID then
@@ -259,16 +259,16 @@ do
         local demand = DEMAND[row.conf] or DEMAND[0]
         return {
             itemId = itemID,
-            low30 = row.low30, -- the tooltip's "Now" price
-            min = row.min, -- the single cheapest listing
-            median7d = row.med7, -- 7d median sold price (0 when none)
+            low30 = row.low30 or 0, -- the tooltip's "Now" price
+            min = row.min or 0, -- the single cheapest listing
+            median7d = row.med7 or 0, -- 7d median sold price (0 when none)
             supply = row.supply,
             soldPerDay = row.soldDeci / 10,
             demandConf = demand[1], -- "LOW" | "MED" | "HIGH", the tooltip's Demand label
             generatedAt = dataset.generatedAt, -- Unix time of the snapshot
             ageSeconds = math.max(0, NowTs() - dataset.generatedAt),
             -- Timing slots: hour = UTC hour 0..23 a 3h window opens, or -1 = no hourly pattern (the prices
-            -- are then the p25 / p75 buy / sell targets). All nil on 6-slot rows.
+            -- are then the p25 / p75 buy / sell targets). All nil on 6-slot rows; prices nil on 10-slot rows.
             bestBuyHourUtc = row.buyHourUtc,
             bestBuyPct = row.buyPct,
             bestSellHourUtc = row.sellHourUtc,
@@ -287,8 +287,8 @@ do
             if not price then
                 return nil
             end
-            local buyout = (price.low30 and price.low30 > 0 and price.low30) or price.min or nil
-            return (buyout and buyout > 0) and math.floor(buyout) or nil
+            local buyout = (price.low30 > 0) and price.low30 or price.min
+            return (buyout > 0) and math.floor(buyout) or nil
         end
     end
 

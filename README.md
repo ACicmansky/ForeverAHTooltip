@@ -103,7 +103,8 @@ Other addons can read the same prices. Two globals are provided:
   | `bestBuyHourUtc`, `bestSellHourUtc` | UTC hour (0-23) the best 3-hour buy / sell window opens, or `-1` when the sales show no hourly pattern - then the two prices below are the p25 / p75 targets shown as **Buy around / Sell around**. |
   | `bestBuyPct`, `bestSellPct`, `bestBuyPrice`, `bestSellPrice` | The windows' typical sold prices in copper and how far they sit from **7d median** (integer percent). |
 
-  The six `best...` fields are `nil` on older 6-slot data rows. All values are plain numbers or strings.
+  The six `best...` fields are `nil` on older 6-slot data rows, and `bestBuyPrice` / `bestSellPrice`
+  are also `nil` on older 10-slot rows. All values are plain numbers or strings.
 - `GetAuctionBuyout(item)` is the classic cross-addon helper: the going price in copper (`low30`, else
   `min`) or `nil`, same accepted item forms. It is registered only while no other addon defines
   `GetAuctionBuyout` (Auctionator, TSM, Auctioneer ... keep theirs), so check for it before use.

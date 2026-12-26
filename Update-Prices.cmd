@@ -57,7 +57,7 @@ if "%SILENT%"=="1" exit /b 0
 rem Interactive mode only: show how old the downloaded snapshot is (generatedAt, the collector's Unix time,
 rem as a local date/time plus its age). Fail-open: without PowerShell the line is simply skipped and the
 rem update still counts as done.
-powershell.exe -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { $t = Get-Content -Raw -LiteralPath '%DST%'; $m = [regex]::Match($t, 'generatedAt\s*=\s*(\d+)'); if (-not $m.Success) { exit 0 }; $d = [DateTimeOffset]::FromUnixTimeSeconds([int64]$m.Groups[1].Value).LocalDateTime; $mins = [math]::Floor(([DateTime]::Now - $d).TotalMinutes); if ($mins -lt 1) { $ago = 'just now' } elseif ($mins -lt 60) { $ago = '{0} min ago' -f $mins } elseif ($mins -lt 1440) { $ago = '{0}h ago' -f [math]::Floor($mins / 60) } else { $ago = '{0}d ago' -f [math]::Floor($mins / 1440) }; 'Price snapshot: {0:yyyy-MM-dd HH:mm} ({1})' -f $d, $ago } catch { exit 0 }" 2>nul
+powershell.exe -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { $t = Get-Content -Raw -LiteralPath $env:DST; $m = [regex]::Match($t, 'generatedAt\s*=\s*(\d+)'); if (-not $m.Success) { exit 0 }; $ts = [int64]$m.Groups[1].Value; if ($ts -le 0) { exit 0 }; $dto = [DateTimeOffset]::FromUnixTimeSeconds($ts); $mins = [math]::Floor(([DateTimeOffset]::UtcNow - $dto).TotalMinutes); if ($mins -lt 1) { $ago = 'just now' } elseif ($mins -lt 60) { $ago = '{0} min ago' -f $mins } elseif ($mins -lt 1440) { $ago = '{0}h ago' -f [math]::Floor($mins / 60) } else { $ago = '{0}d ago' -f [math]::Floor($mins / 1440) }; 'Price snapshot: {0:yyyy-MM-dd HH:mm} ({1})' -f $dto.LocalDateTime, $ago } catch { exit 0 }" 2>nul
 rem The scheduler status lines below use these two: /reload only when Data.lua really changed.
 set "STATE=Prices updated"
 set "RELOAD=Type /reload in WoW to load them."
@@ -95,7 +95,8 @@ echo %STATE% and automatic updates enabled (at sign-in and every 30 minutes). %R
 goto :check_update
 
 :taskfail
-echo %STATE%, but could not enable automatic updates automatically. Right-click Update-Prices.cmd and choose "Run as administrator" if you want them.
+echo %STATE%. %RELOAD%
+echo Could not enable automatic updates automatically. Right-click Update-Prices.cmd and choose "Run as administrator" if you want them.
 goto :check_update
 
 :novbs
@@ -121,7 +122,7 @@ curl.exe -fsSL --max-time 8 -H "Accept: application/vnd.github+json" -o "%GHJSON
 if errorlevel 1 goto :done
 rem PowerShell reads both versions, keeps only the numeric core (a "v" prefix or a "-beta" suffix is
 rem ignored) and exits 0 = a newer release exists, 10 = up to date, anything else = cannot tell.
-powershell.exe -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { $toc = Get-Content -Raw -LiteralPath '%TOC%'; $json = Get-Content -Raw -LiteralPath '%GHJSON%'; $mi = [regex]::Match($toc, '(?m)^##\s*Version:[ \t]*v?(\d+(?:\.\d+)+)'); $ml = [regex]::Match(([string]($json | ConvertFrom-Json).tag_name), '^\s*v?(\d+(?:\.\d+)+)'); if (-not $mi.Success -or -not $ml.Success) { exit 11 }; $i = [version]$mi.Groups[1].Value; $l = [version]$ml.Groups[1].Value; Set-Content -LiteralPath '%GHINST%' -Value $mi.Groups[1].Value; if ($l -le $i) { exit 10 }; Set-Content -LiteralPath '%GHLATEST%' -Value $ml.Groups[1].Value; exit 0 } catch { exit 11 }"
+powershell.exe -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { $toc = Get-Content -Raw -LiteralPath $env:TOC; $json = Get-Content -Raw -LiteralPath $env:GHJSON; $mi = [regex]::Match($toc, '(?m)^##\s*Version:[ \t]*v?(\d+(?:\.\d+)+)'); $ml = [regex]::Match(([string]($json | ConvertFrom-Json).tag_name), '^\s*v?(\d+(?:\.\d+)+)'); if (-not $mi.Success -or -not $ml.Success) { exit 11 }; $i = [version]$mi.Groups[1].Value; $l = [version]$ml.Groups[1].Value; Set-Content -LiteralPath $env:GHINST -Value $mi.Groups[1].Value; if ($l -le $i) { exit 10 }; Set-Content -LiteralPath $env:GHLATEST -Value $ml.Groups[1].Value; exit 0 } catch { exit 11 }"
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" if not "%RC%"=="10" goto :done
 set "INSTALLED="
@@ -147,7 +148,7 @@ del /q "%GHZIP%" >nul 2>&1
 rmdir /s /q "%GHDIR%" >nul 2>&1
 curl.exe -fsSL --max-time 30 -o "%GHZIP%" "%GHZIPURL%" 2>nul
 if errorlevel 1 goto :upd_fail
-powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '%GHZIP%' -DestinationPath '%GHDIR%' -Force"
+powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath $env:GHZIP -DestinationPath $env:GHDIR -Force"
 if errorlevel 1 goto :upd_fail
 if not exist "%GHDIR%\ForeverAHTooltip\ForeverAHTooltip.toc" goto :upd_fail
 rem Copy the new addon files over this folder - but never Data.lua (it holds the prices downloaded
