@@ -17,7 +17,7 @@ jobs:
       - name: Package ForeverAHTooltip.zip
         run: |
           mkdir -p dist/ForeverAHTooltip
-          cp -a Data.lua ForeverAHTooltip.lua ForeverAHTooltip.toc README.md RunHidden.vbs Unschedule.cmd Update-Prices.cmd dist/ForeverAHTooltip/
+          cp -a Data.lua ForeverAHTooltip.lua ForeverAHTooltip.toc README.md LICENSE RunHidden.vbs Unschedule.cmd Update-Prices.cmd dist/ForeverAHTooltip/
           (cd dist && zip -r ../ForeverAHTooltip.zip ForeverAHTooltip)
           unzip -l ForeverAHTooltip.zip
 

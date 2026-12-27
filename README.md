@@ -13,8 +13,9 @@ The addon contains **no personal data** - just item prices - and needs no setup 
 2. Start the game (or type `/reload`) and make sure **Forever AH Tooltip** is enabled in the
    AddOns list (`Esc > Options > Addons`).
 3. Double-click `Update-Prices.cmd` inside the addon folder. It downloads the latest prices into
-   `Data.lua` and, if automatic updates are not on yet, switches them on (see below). Then type
-   `/reload` in WoW. Hover any item: the prices appear.
+   `Data.lua`, shows how old that snapshot is and, if automatic updates are not on yet, switches them on
+   (see below). Type `/reload` in WoW when it asks you to - it only does when the prices actually
+   changed. Hover any item: the prices appear.
 
 Until step 3 is done, item tooltips show a single grey reminder line instead of prices.
 
@@ -24,7 +25,9 @@ Until step 3 is done, item tooltips show a single grey reminder line instead of 
   `Data.lua`, and if automatic updates are not on yet it also switches them on: two Windows tasks
   (`ForeverAHTooltip` and `ForeverAHTooltip Refresh`) refresh the prices silently in the background
   shortly after you sign in and every 30 minutes afterwards. Running it again only pulls the latest
-  prices - tasks that already exist are never recreated or changed. Afterwards `/reload` in WoW.
+  prices - tasks that already exist are never recreated or changed - and prints how old the downloaded
+  snapshot is. It asks for a `/reload` in WoW only when `Data.lua` really changed; when the prices are
+  already current it says so instead, so you can simply close the window.
 - To turn automatic updates off, e.g. when you stop playing: double-click `Unschedule.cmd`. It
   removes both tasks; from then on run `Update-Prices.cmd` by hand whenever you want fresh prices.
 - A failed download (no internet, server down) never damages your current `Data.lua`: the script
@@ -59,8 +62,9 @@ In plain words:
   to have sold in 7 days, so there is nothing to compare against.
 - **Best buy / Best sell** - the 3-hour window in your own PC's clock when the item historically sold
   cheapest / dearest, with the typical sold price in that window (`~`) and how far it sits from
-  **7d median**. Only hours with real sales count, and both lines are hidden when the sales show no
-  clear pattern.
+  **7d median**. Only hours with real sales count; when sales show no hourly pattern the tooltip shows
+  **Buy around / Sell around** price targets instead, and hides both lines when there are not enough
+  recent sales.
 - **Supply · Sells/day · Demand** - how many are listed, how many sell per day (estimated) and how
   reliable the numbers are. On the right: how old the data is (`stale` once it is over 3 hours old -
   run `Update-Prices.cmd`).
@@ -81,6 +85,39 @@ sale with 100% certainty.
 
 The game must reload (`/reload`) to read a freshly downloaded `Data.lua`.
 
+## For addon developers: the price API
+
+Other addons can read the same prices. Two globals are provided:
+
+- `ForeverAHTooltip_Get(item)` accepts an item ID (`2589`), a numeric string (`"2589"`) or an item link
+  (`"|Hitem:2589:...|h[...]|h"`, `"item:2589"`). It returns `nil` when there is no data for the item
+  (or `Data.lua` is still the empty stub) and otherwise a fresh plain table - mutate it freely, the
+  addon's own data is never touched:
+
+  | Field | Meaning |
+  | --- | --- |
+  | `itemId` | The resolved item ID. |
+  | `low30`, `min`, `median7d` | **Now**, **Cheapest** and **7d median** in copper, as on the tooltip (`0` = none). |
+  | `supply`, `soldPerDay` | How many are listed and how many sell per day (estimated). |
+  | `demandConf` | `"LOW"`, `"MED"` or `"HIGH"` - the tooltip's **Demand** label. |
+  | `generatedAt`, `ageSeconds` | Unix time of the snapshot and its age right now (never negative). |
+  | `bestBuyHourUtc`, `bestSellHourUtc` | UTC hour (0-23) the best 3-hour buy / sell window opens, or `-1` when the sales show no hourly pattern - then the two prices below are the p25 / p75 targets shown as **Buy around / Sell around**. |
+  | `bestBuyPct`, `bestSellPct`, `bestBuyPrice`, `bestSellPrice` | The windows' typical sold prices in copper and how far they sit from **7d median** (integer percent). |
+
+  The six `best...` fields are `nil` when timing data is absent (6-slot rows), and `bestBuyPrice` /
+  `bestSellPrice` are also `nil` on older 10-slot rows. All values are plain numbers or strings.
+- `GetAuctionBuyout(item)` is the classic cross-addon helper: the going price in copper (`low30`, else
+  `min`) or `nil`, same accepted item forms. It is registered only while no other addon defines
+  `GetAuctionBuyout` (Auctionator, TSM, Auctioneer ... keep theirs), so check for it before use.
+
+```lua
+local p = ForeverAHTooltip_Get(2589)              -- item ID, "2589" or an item link
+if p and p.low30 > 0 then
+    print("Now " .. p.low30 .. " copper · " .. p.demandConf .. " demand · " .. math.floor(p.ageSeconds / 60) .. " min old")
+end
+local buyout = GetAuctionBuyout and GetAuctionBuyout(2589)   -- copper or nil (only ours when no other addon defines it)
+```
+
 ## Files
 
 | File | Purpose |
@@ -90,5 +127,10 @@ The game must reload (`/reload`) to read a freshly downloaded `Data.lua`.
 | `Update-Prices.cmd` | Downloads the latest prices; when double-clicked, also switches on the automatic refresh tasks if they are not there yet, and offers to install a newer addon version from GitHub Releases. |
 | `Unschedule.cmd` | Removes both automatic refresh tasks again - double-click it when you stop playing. |
 | `RunHidden.vbs` | Runs the scheduled silent refresh without flashing a console window. |
+| `LICENSE` | MIT license. |
 
 Prices update roughly every hour on the server; the addon only reads them.
+
+## License
+
+MIT - see [LICENSE](LICENSE). Free for anyone to use, change and redistribute, also in your own addon.
