@@ -40,10 +40,21 @@ Until step 3 is done, item tooltips show a single grey reminder line instead of 
 ## What the tooltip shows
 
 ```
-Forever AH    Now 37s 80c · Cheapest 36s · 7d median 25s (+51%) [OVERPRICED]
+Forever AH    Now 37s 80c · Cheapest 36s · 7d median 25s (+51%) · 24h 24s [OVERPRICED]
   Best buy: 23:00–02:00  ~23s (-8%)
   Best sell: 01:00–04:00  ~26s (+6%)
   Supply 6,717 · Sells ~21,468/day · Demand HIGH          12m ago
+```
+
+Gear that can be disenchanted adds one line, and gear that is not on the Auction House at all shows its
+disenchant value on its own:
+
+```
+Forever AH    Now 1g 20s · 7d median 1g 12s (+7%) · 24h 1g 15s [FAIR]
+  DE ~1g 38s (+15% vs Now)
+  Supply 42 · Sells ~3.4/day · Demand MED          12m ago
+
+Forever AH    DE ~42s
 ```
 
 In plain words:
@@ -57,6 +68,8 @@ In plain words:
   snapshots in which units genuinely moved, weighted by how many moved. Because it uses sales rather
   than listings, it shrugs off short price spikes and overpriced walls that never sold. The percentage
   is how far **Now** (or the **Listed** price of an Auction House listing you hover) sits from it.
+- **24h** - the same median over the last 24 hours only, shown when the item sold in that window: a quick
+  read on where the price sits today against the 7-day norm. Left out when nothing sold in the last 24 hours.
 - **Verdict** - `INSTANT BUY` (cheaper than selling it to a vendor), `GREAT BUY`, `GOOD BUY`, `FAIR`,
   `HIGH` or `OVERPRICED`, judged against **7d median**. `No recent sales` means nothing is estimated
   to have sold in 7 days, so there is nothing to compare against.
@@ -65,6 +78,12 @@ In plain words:
   **7d median**. Only hours with real sales count; when sales show no hourly pattern the tooltip shows
   **Buy around / Sell around** price targets instead, and hides both lines when there are not enough
   recent sales.
+- **DE** - the expected value of disenchanting the item (Uncommon and Rare weapons and armour only), net of
+  the Auction House cut: what its shards, essences or dust typically sell for. `~` because the loot is random.
+  On a priced item the bracketed percentage compares it with **Now** (or the **Listed** price of an Auction
+  House listing you hover): green and positive, buying and disenchanting pays more than the item costs; grey
+  and negative, selling it as it is earns more. The value also exists for gear that is never listed - a
+  soulbound dungeon drop, for example - which then shows just the single `Forever AH  DE ~<price>` line.
 - **Supply · Sells/day · Demand** - how many are listed, how many sell per day (estimated) and how
   reliable the numbers are. On the right: how old the data is (`stale` once it is over 3 hours old -
   run `Update-Prices.cmd`).
@@ -103,9 +122,13 @@ Other addons can read the same prices. Two globals are provided:
   | `generatedAt`, `ageSeconds` | Unix time of the snapshot and its age right now (never negative). |
   | `bestBuyHourUtc`, `bestSellHourUtc` | UTC hour (0-23) the best 3-hour buy / sell window opens, or `-1` when the sales show no hourly pattern - then the two prices below are the p25 / p75 targets shown as **Buy around / Sell around**. |
   | `bestBuyPct`, `bestSellPct`, `bestBuyPrice`, `bestSellPrice` | The windows' typical sold prices in copper and how far they sit from **7d median** (integer percent). |
+  | `med24`, `deValue` | **24h** median and **DE** disenchant value in copper, or `nil` when the item has none or `Data.lua` is an older snapshot (before v0.3.0) that carries neither table. |
 
   The six `best...` fields are `nil` when timing data is absent (6-slot rows), and `bestBuyPrice` /
   `bestSellPrice` are also `nil` on older 10-slot rows. All values are plain numbers or strings.
+  Since v0.3.0 an item that is not listed but does have a disenchant value (a soulbound dungeon drop) returns a
+  table as well: `low30`, `min` and `median7d` are `0`, `demandConf` is `"LOW"`, the six `best...` fields are
+  `nil` and `deValue` is set - so check `low30 > 0` before reading a price, as the example does.
 - `GetAuctionBuyout(item)` is the classic cross-addon helper: the going price in copper (`low30`, else
   `min`) or `nil`, same accepted item forms. It is registered only while no other addon defines
   `GetAuctionBuyout` (Auctionator, TSM, Auctioneer ... keep theirs), so check for it before use.
@@ -116,6 +139,11 @@ if p and p.low30 > 0 then
     print("Now " .. p.low30 .. " copper · " .. p.demandConf .. " demand · " .. math.floor(p.ageSeconds / 60) .. " min old")
 end
 local buyout = GetAuctionBuyout and GetAuctionBuyout(2589)   -- copper or nil (only ours when no other addon defines it)
+
+local d = ForeverAHTooltip_Get(34335)             -- a green item that is not listed: no price, but disenchantable
+if d and d.deValue then
+    print("Disenchant ~" .. d.deValue .. " copper")
+end
 ```
 
 ## Files
