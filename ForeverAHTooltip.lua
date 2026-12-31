@@ -704,7 +704,7 @@ do
         end
         local listed = ExtractHoveredAHUnitPrice(tooltip, itemID)
         if not row then
-            -- v0.3: unlisted gear (a soulbound dungeon drop, a BoE nobody sells) still shows its disenchant value.
+            -- v0.3: gear not in the snapshot (soulbound drop, or newly listed BoE on the AH) still shows its DE value.
             AddTipLine(tooltip, HEADER_COLOR .. "Forever AH|r", FormatDE(deValue, listed, "Listed"))
             stamped[tooltip] = true
             return
