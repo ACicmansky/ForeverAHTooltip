@@ -80,10 +80,11 @@ In plain words:
   recent sales.
 - **DE** - the expected value of disenchanting the item (Uncommon and Rare weapons and armour only), net of
   the Auction House cut: what its shards, essences or dust typically sell for. `~` because the loot is random.
-  On a priced item the bracketed percentage compares it with **Now** (or the **Listed** price of an Auction
-  House listing you hover): green and positive, buying and disenchanting pays more than the item costs; grey
-  and negative, selling it as it is earns more. The value also exists for gear that is never listed - a
-  soulbound dungeon drop, for example - which then shows just the single `Forever AH  DE ~<price>` line.
+  Whenever a price is available - **Now**, or the **Listed** price of an Auction House listing you hover -
+  the bracketed percentage compares them: green and positive, buying and disenchanting pays more than the
+  item costs; grey and negative, selling it as it is earns more. Gear not in the hourly snapshot - a
+  soulbound dungeon drop, or a newly listed BoE - shows just the single `Forever AH  DE ~<price>` line
+  (with `vs Listed` when hovering it on the Auction House).
 - **Supply · Sells/day · Demand** - how many are listed, how many sell per day (estimated) and how
   reliable the numbers are. On the right: how old the data is (`stale` once it is over 3 hours old -
   run `Update-Prices.cmd`).
