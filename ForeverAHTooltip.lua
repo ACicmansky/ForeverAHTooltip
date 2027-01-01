@@ -3,9 +3,11 @@
 -- no dependency on any other addon. Prices come from Data.lua (the public ``ForeverAHTooltip_Data``
 -- chunk the hourly collector renders; Update-Prices.cmd refreshes it).
 -- Pure WoW Lua 5.1 | Combat-lockdown safe | Secret-value safe (issecretvalue).
--- Tooltip block (4 lines): Forever AH | Now <price>[ · Cheapest <min>] · 7d median <sold median> (<pct>) [<verdict>],
---   Best buy: <window>  ~<price> (<pct>),   Best sell: <window>  ~<price> (<pct>)  - or, without a 3h time-of-day pattern (hour
---   slots -1),   Buy around: ~<p25> (<pct>),   Sell around: ~<p75> (<pct>)  -,   Supply · Sells/day · Demand | data age.
+-- Tooltip block (up to 5 lines): Forever AH | Now <price>[ · Cheapest <min>] · 7d median <sold median> (<pct>)[ · 24h <24h median>]
+--   [<verdict>],   Best buy: <window>  ~<price> (<pct>),   Best sell: <window>  ~<price> (<pct>)  - or, without a 3h time-of-day
+--   pattern (hour slots -1),   Buy around: ~<p25> (<pct>),   Sell around: ~<p75> (<pct>)  -,   DE ~<disenchant value>
+--   [(<signed pct> vs Now|Listed)],   Supply · Sells/day · Demand | data age. Unlisted gear that has a disenchant value
+--   (v0.3 Data.lua, e.g. a soulbound dungeon drop): Forever AH | DE ~<price>[ (<signed pct> vs Listed)].
 -- Slash: /faht (status) · /faht on|off · /faht local|utc (clock for the buy/sell windows).
 -- Public API for other addons (see README): ForeverAHTooltip_Get(item) and, only while no other addon defines
 -- it, the classic GetAuctionBuyout(item) in copper.
@@ -175,14 +177,21 @@ do
     end
 
     -- ------------------------------------------------------------------------
-    -- Data access (Data.lua: ForeverAHTooltip_Data = { v, generatedAt, houseId, items })
+    -- Data access (Data.lua: ForeverAHTooltip_Data = { v, generatedAt, houseId, items[, med24][, de] })
     -- ------------------------------------------------------------------------
     local function ReadData()
         local d = _G.ForeverAHTooltip_Data
         if type(d) ~= "table" or IsSecretVal(d) or type(d.items) ~= "table" or IsSecretVal(d.items) then
             return nil
         end
-        return { generatedAt = SafeNum(d.generatedAt, 0) or 0, houseId = SafeNum(d.houseId, 0) or 0, items = d.items }
+        -- med24 / de (v0.3) are optional: absent on older snapshots, validated per item in ReadAux.
+        return {
+            generatedAt = SafeNum(d.generatedAt, 0) or 0,
+            houseId = SafeNum(d.houseId, 0) or 0,
+            items = d.items,
+            med24 = d.med24,
+            de = d.de,
+        }
     end
 
     local function CountItems(items)
@@ -215,6 +224,15 @@ do
         }
     end
 
+    -- Optional v0.3 tables (med24 / de): [itemID] = copper. nil when the table, the item or a usable value is absent.
+    local function ReadAux(tbl, itemID)
+        if type(tbl) ~= "table" or IsSecretVal(tbl) then
+            return nil
+        end
+        local v = SafeNum(tbl[itemID] or tbl[tostring(itemID)], nil)
+        return (v and v > 0) and v or nil
+    end
+
     local function IsStub(data)
         return data == nil or (data.generatedAt or 0) <= 0 or next(data.items) == nil
     end
@@ -243,6 +261,8 @@ do
 
     -- A fresh plain table per call, so a caller that mutates it can never corrupt Data.lua. nil = no data
     -- for this item (or no dataset at all). Core prices are copper (0 = none seen); timing slots are nil when absent.
+    -- v0.3: med24 / deValue (copper, nil when the snapshot has them for nobody or not for this item) ride along, and an
+    -- item with only a disenchant value (unlisted gear) still returns a table: every core price 0, the timing slots nil.
     local function GetPrice(item)
         local itemID = ParseItemID(item)
         if not itemID then
@@ -253,9 +273,13 @@ do
             return nil
         end
         local row = ReadRow(dataset.items, itemID)
-        if not row then
+        local med24 = ReadAux(dataset.med24, itemID)
+        local deValue = ReadAux(dataset.de, itemID)
+        if not row and not deValue then
             return nil
         end
+        -- A blank row reads as "never listed, never sold" through the field list below.
+        row = row or { supply = 0, soldDeci = 0, conf = 0 }
         local demand = DEMAND[row.conf] or DEMAND[0]
         return {
             itemId = itemID,
@@ -275,6 +299,8 @@ do
             bestSellPct = row.sellPct,
             bestBuyPrice = row.buyPrice,
             bestSellPrice = row.sellPrice,
+            med24 = med24, -- 24h median sold price (v0.3 data); nil when absent
+            deValue = deValue, -- expected disenchant value net of the AH cut (v0.3 data); nil when absent
         }
     end
     _G.ForeverAHTooltip_Get = GetPrice
@@ -297,10 +323,13 @@ do
     -- ------------------------------------------------------------------------
     -- INSTANT BUY below the risk-free vendor floor; otherwise the listed/low30 price against the 7d median.
     local function VerdictFor(price, med7, vendorSell)
-        if vendorSell and vendorSell > 0 and price and price < math.floor(vendorSell / VENDOR_CUT) then
+        if not (price and price > 0) then
+            return nil
+        end
+        if vendorSell and vendorSell > 0 and price < math.floor(vendorSell / VENDOR_CUT) then
             return "INSTANT BUY"
         end
-        if not (med7 and med7 > 0 and price and price > 0) then
+        if not (med7 and med7 > 0) then
             return nil
         end
         local pct = (price - med7) / med7 * 100
@@ -316,12 +345,12 @@ do
         return "OVERPRICED"
     end
 
-    local function FormatPct(pct)
+    local function FormatPct(pct, suffix)
         if pct == nil then
             return nil
         end
         local rounded = math.floor(pct + 0.5)
-        return "(" .. (rounded >= 0 and "+" or "") .. tostring(rounded) .. "%)"
+        return "(" .. (rounded >= 0 and "+" or "") .. tostring(rounded) .. "%" .. (suffix or "") .. ")"
     end
 
     local function FormatVerdict(verdict)
@@ -341,6 +370,20 @@ do
     local function FormatTarget(price, pct, tint)
         -- Sold-only Buy / Sell target (real sales, no 3-hour pattern): "~<price> (<pct>)", the tint re-applied the same way.
         return "~" .. FormatMoney(price) .. " " .. tint .. FormatPct(pct)
+    end
+
+    -- Disenchant value (v0.3): "~" because the loot is random. Next to a price - the hovered listing, or Now - the
+    -- signed % says whether disenchanting pays more than buying costs (green) or less (grey).
+    local function FormatDE(deValue, refPrice, vsLabel)
+        if not (deValue and deValue > 0) then
+            return nil
+        end
+        local line = "DE ~" .. FormatMoney(deValue)
+        if refPrice and refPrice > 0 then
+            local pct = (deValue - refPrice) / refPrice * 100
+            line = line .. " " .. ((pct > 0) and EMERALD or MUTED) .. FormatPct(pct, " vs " .. vsLabel) .. "|r"
+        end
+        return line
     end
 
     local function FormatAge(generatedAt, now)
@@ -655,7 +698,15 @@ do
         end
 
         local row = ReadRow(dataset.items, itemID)
+        local deValue = ReadAux(dataset.de, itemID)
+        if not row and not deValue then
+            return
+        end
+        local listed = ExtractHoveredAHUnitPrice(tooltip, itemID)
         if not row then
+            -- v0.3: gear not in the snapshot (soulbound drop, or newly listed BoE on the AH) still shows its DE value.
+            AddTipLine(tooltip, HEADER_COLOR .. "Forever AH|r", FormatDE(deValue, listed, "Listed"))
+            stamped[tooltip] = true
             return
         end
         local now = NowTs()
@@ -666,39 +717,40 @@ do
             low30 = min
         end
         local med7 = (row.med7 and row.med7 > 0) and row.med7 or nil
+        local med24 = ReadAux(dataset.med24, itemID)
 
-        -- Line 1: header | the going price (or the hovered AH listing) against the 7d median sold price + verdict.
-        local listed = ExtractHoveredAHUnitPrice(tooltip, itemID)
+        -- Line 1: header | the going price (or the hovered AH listing) against the 7d / 24h median sold prices + verdict.
         local refPrice = nil
         local parts = {}
         if listed and listed > 0 then
             refPrice = listed
             parts[#parts + 1] = "Listed " .. FormatMoney(listed)
-        else
+        elseif low30 and low30 > 0 then
             refPrice = low30
-            if low30 and low30 > 0 then
-                local going = "Now " .. FormatMoney(low30)
-                if min and min > 0 and min < low30 * CHEAPEST_SHOW_RATIO then
-                    going = going .. " · Cheapest " .. FormatMoney(min)
-                end
-                parts[#parts + 1] = going
+            local going = "Now " .. FormatMoney(low30)
+            if min and min > 0 and min < low30 * CHEAPEST_SHOW_RATIO then
+                going = going .. " · Cheapest " .. FormatMoney(min)
             end
+            parts[#parts + 1] = going
         end
-        if med7 and refPrice and refPrice > 0 then
+        if med7 and refPrice then
             parts[#parts + 1] = "7d median " .. FormatMoney(med7) .. " " .. FormatPct((refPrice - med7) / med7 * 100)
-        elseif refPrice and refPrice > 0 then
+            if med24 then
+                parts[#parts + 1] = "24h " .. FormatMoney(med24)
+            end
+        elseif refPrice then
             parts[#parts + 1] = "No recent sales"
         end
         local verdict = FormatVerdict(VerdictFor(refPrice, med7, vendorSell))
         if verdict then
-            if #parts == 0 then
-                parts[1] = verdict
-            else
-                parts[#parts] = parts[#parts] .. " " .. verdict
-            end
+            parts[#parts] = parts[#parts] .. " " .. verdict
         end
+        local deLine = FormatDE(deValue, refPrice, (listed and listed > 0) and "Listed" or "Now")
         if #parts == 0 then
-            return
+            if not deLine then
+                return
+            end
+            parts[1], deLine = deLine, nil -- no price of its own: the disenchant value stands in on the header line
         end
         AddTipLine(tooltip, HEADER_COLOR .. "Forever AH|r", table.concat(parts, " · "))
 
@@ -720,7 +772,11 @@ do
             AddTipLine(tooltip, HEADER_COLOR .. "  Sell around: " .. FormatTarget(row.sellPrice, row.sellPct, HEADER_COLOR) .. "|r")
         end
 
-        -- Line 4: supply / demand | data age (amber "stale" once older than 3 hours).
+        if deLine then
+            AddTipLine(tooltip, "  " .. deLine)
+        end
+
+        -- Last line: supply / demand | data age (amber "stale" once older than 3 hours).
         local demand = DEMAND[row.conf] or DEMAND[0]
         AddTipLine(tooltip,
             "  Supply " .. FormatComma(row.supply) .. " · Sells " .. FormatSellsPerDay(row.soldDeci) .. "/day · Demand " .. demand[2] .. demand[1] .. "|r",
